@@ -1,0 +1,7 @@
+ScreenShot_*.png
+last_*.png
+serve-lan.*
+values-homework-backup-*.json
+values-summary-*.txt
+values-reminder-*.ics
+node_modules/

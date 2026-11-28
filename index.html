@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#7c5cff" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>Values &amp; Priorities Homework</title>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icons/icon-192.png" type="image/png" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div>
+          <h1>Values Homework</h1>
+          <p id="todayLabel" class="muted"></p>
+        </div>
+        <button id="installBtn" class="ghost hidden" type="button">Install app</button>
+      </header>
+
+      <nav class="tabs" aria-label="Sections">
+        <button class="tab active" data-tab="today" type="button">Today</button>
+        <button class="tab" data-tab="diary" type="button">Diary</button>
+        <button class="tab" data-tab="values" type="button">Values</button>
+        <button class="tab" data-tab="progress" type="button">Progress</button>
+      </nav>
+
+      <main>
+        <section id="tab-today" class="tab-panel active">
+          <div class="card challenge-card">
+            <div class="challenge-top">
+              <div>
+                <span class="eyebrow">Challenge</span>
+                <h2 id="challengeDay">Day —</h2>
+                <p id="challengeDates" class="muted"></p>
+              </div>
+              <div class="streak" id="streak">Streak: 0 days</div>
+            </div>
+            <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+            <p id="progressText" class="muted"></p>
+          </div>
+
+          <div id="recoveryCard" class="card recovery hidden">
+            <h2 id="recoveryTitle">Welcome back</h2>
+            <p id="recoveryText" class="muted"></p>
+            <div class="backup-actions">
+              <button id="restartPractice" class="primary" type="button">Start with one good thing</button>
+              <button id="dismissRecovery" class="ghost" type="button">Not today</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Tonight's practice</h2>
+            <p class="muted">Each day for 4 weeks, write down 3 good things you noticed that day, including one small or ordinary thing.</p>
+            <div id="goodThingsInputs" class="good-things"></div>
+            <label class="check"><input type="checkbox" id="ordinaryCheck" /> I included one small or ordinary thing</label>
+            <button id="saveGoodThings" class="primary" type="button">Save good things</button>
+            <p id="goodThingsStatus" class="status"></p>
+          </div>
+
+          <div class="card">
+            <h2>Action steps</h2>
+            <p class="muted">Check off what you did today.</p>
+            <div id="stepChecks" class="checks"></div>
+          </div>
+        </section>
+
+        <section id="tab-diary" class="tab-panel">
+          <div class="card">
+            <div class="date-nav">
+              <button id="prevDate" class="ghost" type="button">‹</button>
+              <input type="date" id="diaryDate" />
+              <button id="nextDate" class="ghost" type="button">›</button>
+            </div>
+            <label>Value working on
+              <select id="diaryValue"></select>
+            </label>
+            <label>Goal related to this value
+              <textarea id="diaryGoal" rows="2"></textarea>
+            </label>
+            <label>Action done today — be specific
+              <textarea id="diaryAction" rows="3"></textarea>
+            </label>
+            <label>Next step — be specific
+              <input id="diaryNext" type="text" />
+            </label>
+            <button id="saveDiary" class="primary" type="button">Save diary entry</button>
+            <p id="diaryStatus" class="status"></p>
+          </div>
+
+          <div class="card">
+            <h2>Recent diary entries</h2>
+            <div id="diaryList" class="list"></div>
+          </div>
+        </section>
+
+        <section id="tab-values" class="tab-panel">
+          <div class="card">
+            <h2>My values</h2>
+            <p class="muted">Pulled from your values worksheet.</p>
+            <ul id="valueList" class="value-list"></ul>
+          </div>
+
+          <div class="card">
+            <h2>Chosen value and goal</h2>
+            <label>Chosen value
+              <select id="chosenValue"></select>
+            </label>
+            <label>Goal
+              <textarea id="goalText" rows="3"></textarea>
+            </label>
+            <label>Action steps — one per line
+              <textarea id="actionSteps" rows="7"></textarea>
+            </label>
+            <button id="savePlan" class="primary" type="button">Save plan</button>
+            <p id="planStatus" class="status"></p>
+          </div>
+
+          <div class="card">
+            <h2>Challenge settings</h2>
+            <label>Start date
+              <input type="date" id="startDate" />
+            </label>
+            <label>Length in days
+              <input type="number" id="challengeDays" min="7" max="90" step="1" />
+            </label>
+            <label>Reminder time
+              <input type="time" id="reminderTime" />
+            </label>
+            <button id="saveSettings" class="primary" type="button">Save challenge settings</button>
+            <button id="exportReminder" class="primary" type="button">Export daily reminder (.ics)</button>
+            <p id="settingsStatus" class="status"></p>
+            <p id="reminderStatus" class="status"></p>
+          </div>
+
+          <div class="card">
+            <h2>Backup &amp; transfer</h2>
+            <p class="muted">Export saves your values, goal, action steps, challenge settings, good-things entries, diary entries, weekly reviews, and avoid-avoiding check-ins as one JSON file.</p>
+            <div class="backup-actions">
+              <button id="exportBackup" class="primary" type="button">Download backup</button>
+              <button id="copyBackup" class="ghost" type="button">Copy backup JSON</button>
+            </div>
+            <label>Restore from file
+              <input type="file" id="importFile" accept="application/json,.json" />
+            </label>
+            <label>Or paste backup JSON
+              <textarea id="importText" rows="5" placeholder='{"app":"values-homework","data":{...}}'></textarea>
+            </label>
+            <button id="importBackup" class="primary" type="button">Restore pasted JSON</button>
+            <p id="backupStatus" class="status"></p>
+          </div>
+        </section>
+
+        <section id="tab-progress" class="tab-panel">
+          <div class="stats">
+            <div class="stat"><strong id="statGood">0</strong><span>good things</span></div>
+            <div class="stat"><strong id="statDays">0</strong><span>days with 3</span></div>
+            <div class="stat"><strong id="statStreak">0</strong><span>day streak</span></div>
+            <div class="stat"><strong id="statChallenge">—</strong><span>challenge day</span></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>This month</h2>
+              <div class="date-nav small">
+                <button id="prevMonth" class="ghost" type="button">‹</button>
+                <span id="monthLabel"></span>
+                <button id="nextMonth" class="ghost" type="button">›</button>
+              </div>
+            </div>
+            <div id="calendar" class="calendar"></div>
+            <p class="muted legend">Filled day = saved good things. Darker = all 3 saved.</p>
+          </div>
+
+          <div class="card">
+            <h2>Weekly review</h2>
+            <label>Week starting
+              <input type="date" id="reviewWeek" />
+            </label>
+            <div id="reviewEntries" class="list"></div>
+            <label>The one that surprised me most
+              <textarea id="reviewNote" rows="3"></textarea>
+            </label>
+            <button id="saveReview" class="primary" type="button">Save review</button>
+            <p id="reviewStatus" class="status"></p>
+          </div>
+
+          <div class="card">
+            <h2>Therapist / partner summary</h2>
+            <label>Include entries since
+              <input type="date" id="summarySince" />
+            </label>
+            <div class="backup-actions">
+              <button id="generateSummary" class="primary" type="button">Generate summary</button>
+              <button id="copySummary" class="ghost" type="button">Copy summary</button>
+            </div>
+            <div class="backup-actions">
+              <button id="emailSummary" class="ghost" type="button">Email summary</button>
+              <button id="downloadSummary" class="ghost" type="button">Download .txt</button>
+            </div>
+            <label>Summary text
+              <textarea id="summaryText" rows="10" readonly></textarea>
+            </label>
+            <p id="summaryStatus" class="status"></p>
+          </div>
+
+          <div class="card">
+            <h2>Avoid avoiding check-in</h2>
+            <label>Date
+              <input type="date" id="avoidDate" />
+            </label>
+            <label>Avoidance in the past: <output id="avoidPastOut">0</output>
+              <input type="range" id="avoidPast" min="0" max="100" value="0" />
+            </label>
+            <label>Avoidance now: <output id="avoidNowOut">0</output>
+              <input type="range" id="avoidNow" min="0" max="100" value="0" />
+            </label>
+            <label>Reasons — hopelessness / willfulness / too hard / other
+              <input id="avoidReasons" type="text" />
+            </label>
+            <label>Cope-ahead plan
+              <textarea id="avoidPlan" rows="3"></textarea>
+            </label>
+            <button id="saveAvoid" class="primary" type="button">Save check-in</button>
+            <p id="avoidStatus" class="status"></p>
+          </div>
+        </section>
+      </main>
+    </div>
+    <div id="toast" class="toast" role="status"></div>
+    <script src="app.js" defer></script>
+  </body>
+</html>
