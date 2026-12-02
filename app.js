@@ -484,6 +484,48 @@ function renderRecovery() {
   card.classList.remove('hidden');
 }
 
+function weekGoodEntries(weekKey) {
+  const start = fromKey(weekKey);
+  const rows = [];
+  for (let i = 0; i < 7; i += 1) {
+    const key = toKey(addDays(start, i));
+    const entry = getEntry(key);
+    if (entry && entry.goodThings && entry.goodThings.length) rows.push({ key, entry });
+  }
+  return rows;
+}
+
+function renderWeeklyToday() {
+  const weekKey = mondayKey(new Date());
+  const start = fromKey(weekKey);
+  const end = addDays(start, 6);
+  $('weeklyRange').textContent = `Week of ${formatDate(weekKey)} – ${formatDate(toKey(end))}`;
+
+  const review = state.reviews[weekKey] || {};
+  const note = review.surprising || '';
+  $('weeklyNote').value = note;
+
+  const badge = $('weeklyBadge');
+  if (note.trim()) {
+    badge.textContent = 'Marked';
+    badge.classList.add('good');
+  } else {
+    badge.textContent = 'Due';
+    badge.classList.remove('good');
+  }
+
+  const rows = weekGoodEntries(weekKey);
+  const wrap = $('weeklyEntries');
+  if (!rows.length) {
+    wrap.innerHTML = '<p class="empty">No good things saved this week yet.</p>';
+    return;
+  }
+  wrap.innerHTML = rows.map(({ key, entry }) => {
+    const things = entry.goodThings.map((thing, index) => `${index + 1}. ${escapeHtml(thing)}`).join('<br/>');
+    return `<div class="list-item"><strong>${escapeHtml(formatDate(key))}</strong><p>${things}</p></div>`;
+  }).join('');
+}
+
 function fillSelect(select, values, selected) {
   const options = [];
   for (const value of values) options.push(value);
@@ -590,6 +632,8 @@ function renderToday() {
     input.checked = Boolean(entry.steps[step]);
     input.closest('.check-row').classList.toggle('done', input.checked);
   });
+
+  renderWeeklyToday();
 }
 
 function renderDiary() {
@@ -1025,6 +1069,22 @@ function bindEvents() {
     renderGoodHistory();
     setStatus('goodThingsStatus', values.length === 3 ? 'Saved 3 good things. Nicely done.' : `Saved ${values.length}/3 — aim for 3 tonight.`, values.length === 3 ? 'ok' : '');
     showToast('Good things saved');
+  });
+
+  $('saveWeeklyNote').addEventListener('click', () => {
+    const weekKey = mondayKey(new Date());
+    const text = $('weeklyNote').value.trim();
+    if (!text) {
+      setStatus('weeklyStatus', 'Write the one that surprised you most first.', 'err');
+      return;
+    }
+    state.reviews[weekKey] = { surprising: text };
+    save();
+    renderWeeklyToday();
+    renderReview();
+    renderReviewHistory();
+    setStatus('weeklyStatus', 'Weekly pick marked.', 'ok');
+    showToast('Weekly pick marked');
   });
 
   $('restartPractice').addEventListener('click', () => {

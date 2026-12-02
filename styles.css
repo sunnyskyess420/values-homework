@@ -366,6 +366,11 @@ button {
   text-transform: uppercase;
 }
 
+.badge.good {
+  background: rgba(52, 211, 153, 0.18);
+  color: #9ff5d2;
+}
+
 .stats {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

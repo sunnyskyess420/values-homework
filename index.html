@@ -69,6 +69,21 @@
             <p class="muted">Check off what you did today.</p>
             <div id="stepChecks" class="checks"></div>
           </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>Weekly review</h2>
+              <span id="weeklyBadge" class="badge">Due</span>
+            </div>
+            <p class="muted" id="weeklyRange"></p>
+            <p class="muted">Each week, pick the one thing that surprised you the most.</p>
+            <div id="weeklyEntries" class="list"></div>
+            <label>The one that surprised me most
+              <textarea id="weeklyNote" rows="3"></textarea>
+            </label>
+            <button id="saveWeeklyNote" class="primary" type="button">Mark weekly pick</button>
+            <p id="weeklyStatus" class="status"></p>
+          </div>
         </section>
 
         <section id="tab-diary" class="tab-panel">
