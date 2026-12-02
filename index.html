@@ -27,6 +27,7 @@
         <button class="tab" data-tab="diary" type="button">Diary</button>
         <button class="tab" data-tab="values" type="button">Values</button>
         <button class="tab" data-tab="progress" type="button">Progress</button>
+        <button class="tab" data-tab="settings" type="button">Settings</button>
       </nav>
 
       <main>
@@ -120,45 +121,6 @@
             <p id="planStatus" class="status"></p>
           </div>
 
-          <div class="card">
-            <h2>Challenge settings</h2>
-            <label>Start date
-              <input type="date" id="startDate" />
-            </label>
-            <label>Length in days
-              <input type="number" id="challengeDays" min="7" max="90" step="1" />
-            </label>
-            <label>Reminder time
-              <input type="time" id="reminderTime" />
-            </label>
-            <button id="saveSettings" class="primary" type="button">Save challenge settings</button>
-            <button id="exportReminder" class="primary" type="button">Export daily reminder (.ics)</button>
-            <p id="settingsStatus" class="status"></p>
-            <p id="reminderStatus" class="status"></p>
-          </div>
-
-          <div class="card">
-            <h2>Backup &amp; transfer</h2>
-            <p class="muted">Data lives in this browser for this exact site address only — it is not a file unless you export a backup. localhost, your LAN address, and the GitHub Pages URL each have separate data. Export saves values, goal, action steps, challenge settings, good-things entries, diary entries, weekly reviews, and avoid-avoiding check-ins as one JSON file.</p>
-            <div class="backup-actions">
-              <button id="exportBackup" class="primary" type="button">Download backup</button>
-              <button id="copyBackup" class="ghost" type="button">Copy backup JSON</button>
-            </div>
-            <div class="backup-actions">
-              <button id="connectDataFile" class="ghost" type="button">Connect data file</button>
-              <button id="createDataFile" class="ghost" type="button">Create data file</button>
-            </div>
-            <p class="muted">On PC Chrome/Edge, connect an existing .json file or create a new one to save entries directly to disk.</p>
-            <p id="fileStatus" class="status"></p>
-            <label>Restore from file
-              <input type="file" id="importFile" accept="application/json,.json" />
-            </label>
-            <label>Or paste backup JSON
-              <textarea id="importText" rows="5" placeholder='{"app":"values-homework","data":{...}}'></textarea>
-            </label>
-            <button id="importBackup" class="primary" type="button">Restore pasted JSON</button>
-            <p id="backupStatus" class="status"></p>
-          </div>
         </section>
 
         <section id="tab-progress" class="tab-panel">
@@ -239,6 +201,48 @@
             </label>
             <button id="saveAvoid" class="primary" type="button">Save check-in</button>
             <p id="avoidStatus" class="status"></p>
+          </div>
+        </section>
+
+        <section id="tab-settings" class="tab-panel">
+          <div class="card">
+            <h2>Challenge settings</h2>
+            <label>Start date
+              <input type="date" id="startDate" />
+            </label>
+            <label>Length in days
+              <input type="number" id="challengeDays" min="7" max="90" step="1" />
+            </label>
+            <label>Reminder time
+              <input type="time" id="reminderTime" />
+            </label>
+            <button id="saveSettings" class="primary" type="button">Save challenge settings</button>
+            <button id="exportReminder" class="primary" type="button">Export daily reminder (.ics)</button>
+            <p id="settingsStatus" class="status"></p>
+            <p id="reminderStatus" class="status"></p>
+          </div>
+
+          <div class="card">
+            <h2>Backup &amp; transfer</h2>
+            <p class="muted">Data lives in this browser for this exact site address only — it is not a file unless you export a backup or connect a data file. localhost, your LAN address, and the GitHub Pages URL each have separate data. Export saves values, goal, action steps, challenge settings, good-things entries, diary entries, weekly reviews, and avoid-avoiding check-ins as one JSON file.</p>
+            <div class="backup-actions">
+              <button id="exportBackup" class="primary" type="button">Download backup</button>
+              <button id="copyBackup" class="ghost" type="button">Copy backup JSON</button>
+            </div>
+            <div class="backup-actions">
+              <button id="connectDataFile" class="ghost" type="button">Connect data file</button>
+              <button id="createDataFile" class="ghost" type="button">Create data file</button>
+            </div>
+            <p class="muted">On PC Chrome/Edge, connect an existing .json file or create a new one to save entries directly to disk.</p>
+            <p id="fileStatus" class="status"></p>
+            <label>Restore from file
+              <input type="file" id="importFile" accept="application/json,.json" />
+            </label>
+            <label>Or paste backup JSON
+              <textarea id="importText" rows="5" placeholder='{"app":"values-homework","data":{...}}'></textarea>
+            </label>
+            <button id="importBackup" class="primary" type="button">Restore pasted JSON</button>
+            <p id="backupStatus" class="status"></p>
           </div>
         </section>
       </main>
