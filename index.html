@@ -25,6 +25,7 @@
       <nav class="tabs" aria-label="Sections">
         <button class="tab active" data-tab="today" type="button">Today</button>
         <button class="tab" data-tab="diary" type="button">Diary</button>
+        <button class="tab" data-tab="history" type="button">History</button>
         <button class="tab" data-tab="values" type="button">Values</button>
         <button class="tab" data-tab="progress" type="button">Progress</button>
         <button class="tab" data-tab="settings" type="button">Settings</button>
@@ -145,12 +146,6 @@
           </div>
 
           <div class="card">
-            <h2>Good things history</h2>
-            <p class="muted">Past saved entries for this site.</p>
-            <div id="goodHistoryList" class="list"></div>
-          </div>
-
-          <div class="card">
             <h2>Weekly review</h2>
             <label>Week starting
               <input type="date" id="reviewWeek" />
@@ -201,6 +196,30 @@
             </label>
             <button id="saveAvoid" class="primary" type="button">Save check-in</button>
             <p id="avoidStatus" class="status"></p>
+          </div>
+        </section>
+
+        <section id="tab-history" class="tab-panel">
+          <div class="card">
+            <h2>Good things history</h2>
+            <p class="muted">Saved good-things entries for this site.</p>
+            <div id="goodHistoryList" class="list"></div>
+          </div>
+
+          <div class="card">
+            <h2>Diary history</h2>
+            <p class="muted">All saved diary entries for this site.</p>
+            <div id="diaryHistoryList" class="list"></div>
+          </div>
+
+          <div class="card">
+            <h2>Weekly review history</h2>
+            <div id="reviewHistoryList" class="list"></div>
+          </div>
+
+          <div class="card">
+            <h2>Avoid-avoiding check-in history</h2>
+            <div id="avoidHistoryList" class="list"></div>
           </div>
         </section>
 

@@ -604,30 +604,44 @@ function renderDiary() {
   renderDiaryList();
 }
 
-function renderDiaryList() {
+function diaryItems(limit = 7) {
   const items = Object.entries(state.entries)
     .filter(([, entry]) => entry.diary && (entry.diary.value || entry.diary.goal || entry.diary.action || entry.diary.nextStep))
-    .sort(([a], [b]) => b.localeCompare(a))
-    .slice(0, 7);
+    .sort(([a], [b]) => b.localeCompare(a));
+  return limit ? items.slice(0, limit) : items;
+}
 
+function diaryItemHtml(key, entry) {
+  const diary = entry.diary;
+  return `
+    <div class="list-item">
+      <strong>${escapeHtml(formatDate(key))}</strong>
+      <p><strong>Value:</strong> ${escapeHtml(diary.value || '—')}<br/>
+      <strong>Goal:</strong> ${escapeHtml(diary.goal || '—')}<br/>
+      <strong>Did:</strong> ${escapeHtml(diary.action || '—')}<br/>
+      <strong>Next:</strong> ${escapeHtml(diary.nextStep || '—')}</p>
+    </div>
+  `;
+}
+
+function renderDiaryList() {
+  const items = diaryItems(7);
   const wrap = $('diaryList');
   if (!items.length) {
     wrap.innerHTML = '<p class="empty">No diary entries yet. Pick a date and save your first value-based action.</p>';
     return;
   }
+  wrap.innerHTML = items.map(([key, entry]) => diaryItemHtml(key, entry)).join('');
+}
 
-  wrap.innerHTML = items.map(([key, entry]) => {
-    const diary = entry.diary;
-    return `
-      <div class="list-item">
-        <strong>${escapeHtml(formatDate(key))}</strong>
-        <p><strong>Value:</strong> ${escapeHtml(diary.value || '—')}<br/>
-        <strong>Goal:</strong> ${escapeHtml(diary.goal || '—')}<br/>
-        <strong>Did:</strong> ${escapeHtml(diary.action || '—')}<br/>
-        <strong>Next:</strong> ${escapeHtml(diary.nextStep || '—')}</p>
-      </div>
-    `;
-  }).join('');
+function renderDiaryHistory() {
+  const items = diaryItems(0);
+  const wrap = $('diaryHistoryList');
+  if (!items.length) {
+    wrap.innerHTML = '<p class="empty">No diary entries saved yet for this site.</p>';
+    return;
+  }
+  wrap.innerHTML = items.map(([key, entry]) => diaryItemHtml(key, entry)).join('');
 }
 
 function renderValues() {
@@ -722,7 +736,7 @@ function renderGoodHistory() {
   const items = Object.entries(state.entries)
     .filter(([, entry]) => entry.goodThings && entry.goodThings.length)
     .sort(([a], [b]) => b.localeCompare(a))
-    .slice(0, 30);
+    .slice(0, 60);
   const wrap = $('goodHistoryList');
   if (!items.length) {
     wrap.innerHTML = '<p class="empty">No good-things entries saved yet for this site.</p>';
@@ -733,6 +747,50 @@ function renderGoodHistory() {
     const ordinary = entry.ordinary ? '<br/><em>Included a small/ordinary thing.</em>' : '';
     return `<div class="list-item"><strong>${escapeHtml(formatDate(key))}</strong><p>${things}${ordinary}</p></div>`;
   }).join('');
+}
+
+function renderReviewHistory() {
+  const items = Object.entries(state.reviews)
+    .filter(([, review]) => review && review.surprising)
+    .sort(([a], [b]) => b.localeCompare(a));
+  const wrap = $('reviewHistoryList');
+  if (!items.length) {
+    wrap.innerHTML = '<p class="empty">No weekly reviews saved yet for this site.</p>';
+    return;
+  }
+  wrap.innerHTML = items.map(([key, review]) => `
+    <div class="list-item">
+      <strong>Week of ${escapeHtml(formatDate(key))}</strong>
+      <p>${escapeHtml(review.surprising)}</p>
+    </div>
+  `).join('');
+}
+
+function renderAvoidHistory() {
+  const items = Object.entries(state.avoidance)
+    .sort(([a], [b]) => b.localeCompare(a));
+  const wrap = $('avoidHistoryList');
+  if (!items.length) {
+    wrap.innerHTML = '<p class="empty">No avoid-avoiding check-ins saved yet for this site.</p>';
+    return;
+  }
+  wrap.innerHTML = items.map(([key, item]) => {
+    const reasons = item.reasons ? `<br/><strong>Reasons:</strong> ${escapeHtml(item.reasons)}` : '';
+    const plan = item.plan ? `<br/><strong>Plan:</strong> ${escapeHtml(item.plan)}` : '';
+    return `
+      <div class="list-item">
+        <strong>${escapeHtml(formatDate(key))}</strong>
+        <p>Avoidance: ${item.past}/100 → ${item.now}/100${reasons}${plan}</p>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderHistory() {
+  renderGoodHistory();
+  renderDiaryHistory();
+  renderReviewHistory();
+  renderAvoidHistory();
 }
 
 function renderReview() {
@@ -915,7 +973,6 @@ function exportReminder() {
 function renderProgress() {
   renderStats();
   renderCalendar();
-  renderGoodHistory();
   renderReview();
   renderAvoid();
   renderSummary();
@@ -928,6 +985,7 @@ function renderAll() {
   renderValues();
   renderSettings();
   renderProgress();
+  renderHistory();
 }
 
 function switchTab(name) {
@@ -1011,6 +1069,7 @@ function bindEvents() {
     };
     save();
     renderDiaryList();
+    renderDiaryHistory();
     renderCalendar();
     setStatus('diaryStatus', 'Diary entry saved.', 'ok');
     showToast('Diary entry saved');
@@ -1095,6 +1154,7 @@ function bindEvents() {
     state.reviews[reviewWeek] = { surprising: $('reviewNote').value.trim() };
     save();
     renderReview();
+    renderReviewHistory();
     setStatus('reviewStatus', 'Weekly review saved.', 'ok');
     showToast('Review saved');
   });
@@ -1157,6 +1217,7 @@ function bindEvents() {
     });
     save();
     renderAvoid();
+    renderAvoidHistory();
     setStatus('avoidStatus', 'Avoid-avoiding check-in saved.', 'ok');
     showToast('Check-in saved');
   });
