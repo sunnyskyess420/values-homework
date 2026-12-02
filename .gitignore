@@ -2,6 +2,7 @@ ScreenShot_*.png
 last_*.png
 serve-lan.*
 values-homework-backup-*.json
+values-homework-data*.json
 values-summary-*.txt
 values-reminder-*.ics
 node_modules/

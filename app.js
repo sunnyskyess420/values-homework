@@ -62,6 +62,7 @@ let deferredPrompt = null;
 let previousLastOpenedAt = null;
 let recoveryDismissed = false;
 let summarySince = '';
+let dataFileHandle = null;
 
 const $ = (id) => document.getElementById(id);
 
@@ -188,6 +189,132 @@ function loadState() {
 
 function save() {
   localStorage.setItem(STORE_KEY, JSON.stringify(state));
+  if (dataFileHandle) {
+    writeStateToFile().catch(() => {
+      showToast('Could not save to the connected data file');
+    });
+  }
+}
+
+function idbOpen() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('values-homework-fs', 1);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore('handles');
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function idbGet(key) {
+  const db = await idbOpen();
+  return new Promise((resolve, reject) => {
+    const request = db.transaction('handles', 'readonly').objectStore('handles').get(key);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function idbSet(key, value) {
+  const db = await idbOpen();
+  return new Promise((resolve, reject) => {
+    const request = db.transaction('handles', 'readwrite').objectStore('handles').put(value, key);
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function writeStateToFile() {
+  if (!dataFileHandle) return;
+  let permission = await dataFileHandle.queryPermission({ mode: 'readwrite' });
+  if (permission !== 'granted') {
+    permission = await dataFileHandle.requestPermission({ mode: 'readwrite' });
+  }
+  if (permission !== 'granted') throw new Error('permission denied');
+  const writable = await dataFileHandle.createWritable();
+  await writable.write(JSON.stringify(state, null, 2));
+  await writable.close();
+}
+
+async function loadStateFromHandle(handle) {
+  const file = await handle.getFile();
+  const text = await file.text();
+  if (!text.trim()) return;
+  const parsed = JSON.parse(text);
+  const data = parsed && typeof parsed === 'object' && parsed.data && typeof parsed.data === 'object'
+    ? parsed.data
+    : parsed;
+  state = normalizeState(data);
+}
+
+async function restoreFileHandle() {
+  try {
+    const handle = await idbGet('dataFile');
+    if (!handle) return;
+    let permission = await handle.queryPermission({ mode: 'readwrite' });
+    if (permission !== 'granted') {
+      permission = await handle.requestPermission({ mode: 'readwrite' });
+    }
+    if (permission !== 'granted') return;
+    dataFileHandle = handle;
+    await loadStateFromHandle(handle);
+  } catch {
+    dataFileHandle = null;
+  }
+}
+
+async function useDataFileHandle(handle, loadExisting) {
+  dataFileHandle = handle;
+  await idbSet('dataFile', handle);
+  if (loadExisting) {
+    await loadStateFromHandle(handle);
+    save();
+    renderAll();
+  } else {
+    await writeStateToFile();
+    save();
+  }
+}
+
+async function connectExistingFile() {
+  if (!window.showOpenFilePicker) {
+    setStatus('fileStatus', 'File picker is not supported in this browser — use Download backup instead.', 'err');
+    return;
+  }
+  try {
+    const [handle] = await window.showOpenFilePicker({
+      mode: 'readwrite',
+      types: [{ description: 'JSON', accept: { 'application/json': ['.json'] } }]
+    });
+    await useDataFileHandle(handle, true);
+    setStatus('fileStatus', 'Data file connected. Entries will save to that file.', 'ok');
+    showToast('Data file connected');
+  } catch (error) {
+    if (error && error.name !== 'AbortError') {
+      setStatus('fileStatus', 'Could not connect that file.', 'err');
+    }
+  }
+}
+
+async function createDataFile() {
+  if (!window.showSaveFilePicker) {
+    setStatus('fileStatus', 'File picker is not supported in this browser — use Download backup instead.', 'err');
+    return;
+  }
+  try {
+    const handle = await window.showSaveFilePicker({
+      suggestedName: 'values-homework-data.json',
+      types: [{ description: 'JSON', accept: { 'application/json': ['.json'] } }]
+    });
+    await useDataFileHandle(handle, false);
+    setStatus('fileStatus', 'Data file created. Entries will save to that file.', 'ok');
+    showToast('Data file created');
+  } catch (error) {
+    if (error && error.name !== 'AbortError') {
+      setStatus('fileStatus', 'Could not create that file.', 'err');
+    }
+  }
 }
 
 function backupPayload() {
@@ -916,6 +1043,8 @@ function bindEvents() {
 
   $('exportBackup').addEventListener('click', exportBackup);
   $('copyBackup').addEventListener('click', copyBackup);
+  $('connectDataFile').addEventListener('click', connectExistingFile);
+  $('createDataFile').addEventListener('click', createDataFile);
 
   $('importFile').addEventListener('change', async (event) => {
     const file = event.target.files && event.target.files[0];
@@ -1033,8 +1162,9 @@ function bindEvents() {
   });
 }
 
-function init() {
+async function init() {
   loadState();
+  await restoreFileHandle();
   previousLastOpenedAt = state.meta && state.meta.lastOpenedAt ? state.meta.lastOpenedAt : null;
   state.meta = state.meta || {};
   state.meta.lastOpenedAt = new Date().toISOString();
@@ -1065,4 +1195,6 @@ function init() {
   }
 }
 
-init();
+init().catch((error) => {
+  console.error(error);
+});

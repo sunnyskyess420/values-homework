@@ -144,6 +144,12 @@
               <button id="exportBackup" class="primary" type="button">Download backup</button>
               <button id="copyBackup" class="ghost" type="button">Copy backup JSON</button>
             </div>
+            <div class="backup-actions">
+              <button id="connectDataFile" class="ghost" type="button">Connect data file</button>
+              <button id="createDataFile" class="ghost" type="button">Create data file</button>
+            </div>
+            <p class="muted">On PC Chrome/Edge, connect an existing .json file or create a new one to save entries directly to disk.</p>
+            <p id="fileStatus" class="status"></p>
             <label>Restore from file
               <input type="file" id="importFile" accept="application/json,.json" />
             </label>
