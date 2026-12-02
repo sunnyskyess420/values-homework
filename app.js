@@ -591,6 +591,23 @@ function renderCalendar() {
   }
 }
 
+function renderGoodHistory() {
+  const items = Object.entries(state.entries)
+    .filter(([, entry]) => entry.goodThings && entry.goodThings.length)
+    .sort(([a], [b]) => b.localeCompare(a))
+    .slice(0, 30);
+  const wrap = $('goodHistoryList');
+  if (!items.length) {
+    wrap.innerHTML = '<p class="empty">No good-things entries saved yet for this site.</p>';
+    return;
+  }
+  wrap.innerHTML = items.map(([key, entry]) => {
+    const things = entry.goodThings.map((thing, index) => `${index + 1}. ${escapeHtml(thing)}`).join('<br/>');
+    const ordinary = entry.ordinary ? '<br/><em>Included a small/ordinary thing.</em>' : '';
+    return `<div class="list-item"><strong>${escapeHtml(formatDate(key))}</strong><p>${things}${ordinary}</p></div>`;
+  }).join('');
+}
+
 function renderReview() {
   $('reviewWeek').value = reviewWeek;
   const review = state.reviews[reviewWeek] || {};
@@ -771,6 +788,7 @@ function exportReminder() {
 function renderProgress() {
   renderStats();
   renderCalendar();
+  renderGoodHistory();
   renderReview();
   renderAvoid();
   renderSummary();
@@ -819,6 +837,7 @@ function bindEvents() {
     renderToday();
     renderStats();
     renderCalendar();
+    renderGoodHistory();
     setStatus('goodThingsStatus', values.length === 3 ? 'Saved 3 good things. Nicely done.' : `Saved ${values.length}/3 — aim for 3 tonight.`, values.length === 3 ? 'ok' : '');
     showToast('Good things saved');
   });
