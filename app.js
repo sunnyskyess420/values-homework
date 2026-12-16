@@ -1211,9 +1211,37 @@ function scheduleDayChecks() {
   window.addEventListener('pageshow', checkDayRollover);
 }
 
+const TAB_ORDER = ['today', 'diary', 'values', 'progress', 'history', 'settings'];
+const TAB_LABELS = {
+  today: 'Today',
+  diary: 'Diary',
+  values: 'Values',
+  progress: 'Progress',
+  history: 'History',
+  settings: 'Settings'
+};
+let activeTab = 'today';
+
+function updatePageNav() {
+  const index = TAB_ORDER.indexOf(activeTab);
+  const backBtn = $('backBtn');
+  const forwardBtn = $('forwardBtn');
+  const prev = index > 0 ? TAB_LABELS[TAB_ORDER[index - 1]] : '';
+  const next = index >= 0 && index < TAB_ORDER.length - 1 ? TAB_LABELS[TAB_ORDER[index + 1]] : '';
+  backBtn.textContent = prev ? `‹ ${prev}` : '‹ Back';
+  forwardBtn.textContent = next ? `${next} ›` : 'Forward ›';
+  backBtn.disabled = !prev;
+  forwardBtn.disabled = !next;
+  backBtn.setAttribute('aria-label', prev ? `Back to ${prev}` : 'Back');
+  forwardBtn.setAttribute('aria-label', next ? `Forward to ${next}` : 'Forward');
+}
+
 function switchTab(name) {
+  if (!TAB_ORDER.includes(name)) return;
+  activeTab = name;
   document.querySelectorAll('.tab').forEach((tab) => tab.classList.toggle('active', tab.dataset.tab === name));
   document.querySelectorAll('.tab-panel').forEach((panel) => panel.classList.toggle('active', panel.id === `tab-${name}`));
+  updatePageNav();
   if (name === 'today') renderToday();
   else if (name === 'diary') renderDiary();
   else if (name === 'values') renderValues();
@@ -1286,6 +1314,16 @@ function saveAvoidFields() {
 function bindEvents() {
   document.querySelectorAll('.tab').forEach((tab) => {
     tab.addEventListener('click', () => switchTab(tab.dataset.tab));
+  });
+
+  $('backBtn').addEventListener('click', () => {
+    const index = TAB_ORDER.indexOf(activeTab);
+    if (index > 0) switchTab(TAB_ORDER[index - 1]);
+  });
+
+  $('forwardBtn').addEventListener('click', () => {
+    const index = TAB_ORDER.indexOf(activeTab);
+    if (index >= 0 && index < TAB_ORDER.length - 1) switchTab(TAB_ORDER[index + 1]);
   });
 
   $('installBtn').addEventListener('click', async () => {
@@ -1616,6 +1654,7 @@ async function init() {
   buildStepChecks();
   bindEvents();
   renderAll();
+  updatePageNav();
   scheduleDayChecks();
 
   if (dataFileHandle) {

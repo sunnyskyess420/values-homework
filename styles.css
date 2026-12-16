@@ -76,6 +76,28 @@ p {
   display: none !important;
 }
 
+.page-nav {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: -4px 0 14px;
+}
+
+.page-btn {
+  width: 100%;
+  padding: 10px 12px;
+  font-size: 0.9rem;
+}
+
+.page-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.page-btn:not(:disabled):active {
+  transform: translateY(1px);
+}
+
 .tabs {
   display: grid;
   grid-template-columns: repeat(6, 1fr);

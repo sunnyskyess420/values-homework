@@ -1,4 +1,4 @@
-const CACHE_NAME = 'values-homework-v11';
+const CACHE_NAME = 'values-homework-v12';
 const ASSETS = [
   './',
   './index.html',
