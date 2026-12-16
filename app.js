@@ -63,6 +63,10 @@ let previousLastOpenedAt = null;
 let recoveryDismissed = false;
 let summarySince = '';
 let dataFileHandle = null;
+let pendingFileHandle = null;
+let renderedDayKey = '';
+let fileWriteBusy = false;
+let fileWriteAgain = false;
 
 const $ = (id) => document.getElementById(id);
 
@@ -121,7 +125,7 @@ function cloneDefault() {
 
 function normalizeEntry(entry = {}) {
   return {
-    goodThings: Array.isArray(entry.goodThings) ? entry.goodThings.slice(0, 3) : [],
+    goodThings: Array.isArray(entry.goodThings) ? entry.goodThings.slice(0, 3).map((thing) => String(thing ?? '')) : [],
     ordinary: Boolean(entry.ordinary),
     steps: {
       notice: Boolean(entry.steps && entry.steps.notice),
@@ -144,6 +148,27 @@ function normalizeAvoidance(item = {}) {
     reasons: item.reasons || '',
     plan: item.plan || ''
   };
+}
+
+function goodThingsOf(entry) {
+  if (!entry || !Array.isArray(entry.goodThings)) return [];
+  return entry.goodThings.map((thing) => String(thing ?? '').trim()).filter(Boolean);
+}
+
+function hasDiaryContent(entry) {
+  const diary = entry && entry.diary;
+  return Boolean(diary && (diary.value || diary.goal || diary.action || diary.nextStep));
+}
+
+function entryIsEmpty(entry) {
+  const steps = entry.steps || {};
+  return !goodThingsOf(entry).length && !hasDiaryContent(entry) && !entry.ordinary &&
+    !steps.notice && !steps.critical && !steps.reminder;
+}
+
+function pruneEntryIfEmpty(key) {
+  const entry = state.entries[key];
+  if (entry && entryIsEmpty(entry)) delete state.entries[key];
 }
 
 function normalizeState(parsed = {}) {
@@ -188,11 +213,30 @@ function loadState() {
 }
 
 function save() {
-  localStorage.setItem(STORE_KEY, JSON.stringify(state));
-  if (dataFileHandle) {
-    writeStateToFile().catch(() => {
-      showToast('Could not save to the connected data file');
-    });
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(state));
+  } catch {
+    showToast('Could not save — browser storage is full or blocked');
+  }
+  if (dataFileHandle) syncStateToFile();
+}
+
+async function syncStateToFile() {
+  if (!dataFileHandle) return;
+  if (fileWriteBusy) {
+    fileWriteAgain = true;
+    return;
+  }
+  fileWriteBusy = true;
+  try {
+    do {
+      fileWriteAgain = false;
+      await writeStateToFile();
+    } while (fileWriteAgain && dataFileHandle);
+  } catch {
+    showToast('Could not save to the connected data file');
+  } finally {
+    fileWriteBusy = false;
   }
 }
 
@@ -246,17 +290,26 @@ async function loadStateFromHandle(handle) {
     ? parsed.data
     : parsed;
   state = normalizeState(data);
+  summarySince = state.settings.startDate || todayKey();
 }
 
 async function restoreFileHandle() {
+  pendingFileHandle = null;
   try {
     const handle = await idbGet('dataFile');
     if (!handle) return;
     let permission = await handle.queryPermission({ mode: 'readwrite' });
     if (permission !== 'granted') {
-      permission = await handle.requestPermission({ mode: 'readwrite' });
+      try {
+        permission = await handle.requestPermission({ mode: 'readwrite' });
+      } catch {
+        permission = 'prompt';
+      }
     }
-    if (permission !== 'granted') return;
+    if (permission !== 'granted') {
+      pendingFileHandle = handle;
+      return;
+    }
     dataFileHandle = handle;
     await loadStateFromHandle(handle);
   } catch {
@@ -266,6 +319,7 @@ async function restoreFileHandle() {
 
 async function useDataFileHandle(handle, loadExisting) {
   dataFileHandle = handle;
+  pendingFileHandle = null;
   await idbSet('dataFile', handle);
   if (loadExisting) {
     await loadStateFromHandle(handle);
@@ -359,6 +413,12 @@ function importBackupData(parsed) {
     throw new Error('Invalid backup');
   }
   state = normalizeState(data);
+  summarySince = state.settings.startDate || todayKey();
+  diaryDate = todayKey();
+  avoidDate = todayKey();
+  reviewWeek = mondayKey(new Date());
+  $('diaryDate').value = diaryDate;
+  $('avoidDate').value = avoidDate;
   save();
   renderAll();
   setStatus('backupStatus', 'Backup restored.', 'ok');
@@ -406,7 +466,7 @@ function challengeInfo() {
 function completedKeys() {
   const keys = [];
   for (const [key, entry] of Object.entries(state.entries)) {
-    if (entry.goodThings && entry.goodThings.length >= 3) keys.push(key);
+    if (goodThingsOf(entry).length >= 3) keys.push(key);
   }
   return keys.sort();
 }
@@ -430,7 +490,7 @@ function streakCount() {
 }
 
 function totalGoodThings() {
-  return Object.values(state.entries).reduce((sum, entry) => sum + (entry.goodThings ? entry.goodThings.length : 0), 0);
+  return Object.values(state.entries).reduce((sum, entry) => sum + goodThingsOf(entry).length, 0);
 }
 
 function lastChallengeCompletedBeforeToday() {
@@ -443,7 +503,7 @@ function renderRecovery() {
   const card = $('recoveryCard');
   const today = todayKey();
   const entry = getEntry(today);
-  const doneToday = Boolean(entry && entry.goodThings && entry.goodThings.length >= 3);
+  const doneToday = goodThingsOf(entry).length >= 3;
   const info = challengeInfo();
 
   if (recoveryDismissed || doneToday || !info.started || info.finished) {
@@ -490,29 +550,42 @@ function weekGoodEntries(weekKey) {
   for (let i = 0; i < 7; i += 1) {
     const key = toKey(addDays(start, i));
     const entry = getEntry(key);
-    if (entry && entry.goodThings && entry.goodThings.length) rows.push({ key, entry });
+    if (goodThingsOf(entry).length) rows.push({ key, entry });
   }
   return rows;
 }
 
-function renderWeeklyToday() {
-  const weekKey = mondayKey(new Date());
-  const start = fromKey(weekKey);
-  const end = addDays(start, 6);
-  $('weeklyRange').textContent = `Week of ${formatDate(weekKey)} – ${formatDate(toKey(end))}`;
+function currentWeekKey() {
+  return mondayKey(new Date());
+}
 
-  const review = state.reviews[weekKey] || {};
-  const note = review.surprising || '';
-  $('weeklyNote').value = note;
-
+function updateWeeklyBadge() {
+  const review = state.reviews[currentWeekKey()] || {};
   const badge = $('weeklyBadge');
-  if (note.trim()) {
+  if ((review.surprising || '').trim()) {
     badge.textContent = 'Marked';
     badge.classList.add('good');
   } else {
     badge.textContent = 'Due';
     badge.classList.remove('good');
   }
+}
+
+function setReview(weekKey, text) {
+  state.reviews[weekKey] = { ...(state.reviews[weekKey] || {}), surprising: text };
+  save();
+}
+
+function renderWeeklyToday() {
+  const weekKey = currentWeekKey();
+  const start = fromKey(weekKey);
+  const end = addDays(start, 6);
+  $('weeklyRange').textContent = `Week of ${formatDate(weekKey)} – ${formatDate(toKey(end))}`;
+
+  const review = state.reviews[weekKey] || {};
+  const note = review.surprising || '';
+  if ($('weeklyNote').value !== note) $('weeklyNote').value = note;
+  updateWeeklyBadge();
 
   const rows = weekGoodEntries(weekKey);
   const wrap = $('weeklyEntries');
@@ -521,7 +594,7 @@ function renderWeeklyToday() {
     return;
   }
   wrap.innerHTML = rows.map(({ key, entry }) => {
-    const things = entry.goodThings.map((thing, index) => `${index + 1}. ${escapeHtml(thing)}`).join('<br/>');
+    const things = goodThingsOf(entry).map((thing, index) => `${index + 1}. ${escapeHtml(thing)}`).join('<br/>');
     return `<div class="list-item"><strong>${escapeHtml(formatDate(key))}</strong><p>${things}</p></div>`;
   }).join('');
 }
@@ -554,6 +627,33 @@ function showToast(message) {
   showToast.timer = window.setTimeout(() => toast.classList.remove('show'), 1800);
 }
 
+function readGoodInputsRaw() {
+  return Array.from(document.querySelectorAll('#goodThingsInputs input')).map((input) => input.value);
+}
+
+function refreshAfterGoodThings() {
+  renderRecovery();
+  renderStats();
+  renderCalendar();
+  renderGoodHistory();
+  renderWeeklyToday();
+}
+
+function autosaveGoodThings() {
+  const key = todayKey();
+  const raw = readGoodInputsRaw().slice(0, 3);
+  const entry = ensureEntry(key);
+  entry.goodThings = raw;
+  entry.ordinary = $('ordinaryCheck').checked;
+  pruneEntryIfEmpty(key);
+  save();
+  refreshAfterGoodThings();
+  const count = goodThingsOf(state.entries[key]).length;
+  if (!count) setStatus('goodThingsStatus', '', '');
+  else if (count >= 3) setStatus('goodThingsStatus', 'Saved automatically — 3/3. Nicely done.', 'ok');
+  else setStatus('goodThingsStatus', `Saved automatically — ${count}/3 so far.`, '');
+}
+
 function buildGoodInputs() {
   const wrap = $('goodThingsInputs');
   wrap.innerHTML = '';
@@ -563,6 +663,13 @@ function buildGoodInputs() {
     input.maxLength = 140;
     input.placeholder = `Good thing ${i + 1}`;
     input.dataset.index = String(i);
+    input.addEventListener('input', () => {
+      if (todayKey() !== renderedDayKey) {
+        checkDayRollover();
+        return;
+      }
+      autosaveGoodThings();
+    });
     wrap.appendChild(input);
   }
 }
@@ -584,6 +691,10 @@ function buildStepChecks() {
     label.querySelector('small').textContent = def.hint;
     const input = label.querySelector('input');
     input.addEventListener('change', () => {
+      if (todayKey() !== renderedDayKey) {
+        checkDayRollover();
+        return;
+      }
       const entry = ensureEntry(todayKey());
       entry.steps[def.key] = input.checked;
       save();
@@ -623,7 +734,8 @@ function renderToday() {
   const entry = getEntry(key) || normalizeEntry({});
   const inputs = document.querySelectorAll('#goodThingsInputs input');
   inputs.forEach((input, index) => {
-    input.value = entry.goodThings[index] || '';
+    const value = entry.goodThings[index] || '';
+    if (input.value !== value) input.value = value;
   });
   $('ordinaryCheck').checked = Boolean(entry.ordinary);
 
@@ -642,15 +754,16 @@ function renderDiary() {
   const selectedValue = diary.value || state.plan.chosenValue;
   fillSelect($('diaryValue'), state.plan.values, selectedValue);
   $('diaryValue').value = selectedValue;
-  $('diaryGoal').value = diary.goal || '';
-  $('diaryAction').value = diary.action || '';
-  $('diaryNext').value = diary.nextStep || '';
+  $('diaryDate').value = diaryDate;
+  if ($('diaryGoal').value !== (diary.goal || '')) $('diaryGoal').value = diary.goal || '';
+  if ($('diaryAction').value !== (diary.action || '')) $('diaryAction').value = diary.action || '';
+  if ($('diaryNext').value !== (diary.nextStep || '')) $('diaryNext').value = diary.nextStep || '';
   renderDiaryList();
 }
 
 function diaryItems(limit = 7) {
   const items = Object.entries(state.entries)
-    .filter(([, entry]) => entry.diary && (entry.diary.value || entry.diary.goal || entry.diary.action || entry.diary.nextStep))
+    .filter(([, entry]) => hasDiaryContent(entry))
     .sort(([a], [b]) => b.localeCompare(a));
   return limit ? items.slice(0, limit) : items;
 }
@@ -688,16 +801,20 @@ function renderDiaryHistory() {
   wrap.innerHTML = items.map(([key, entry]) => diaryItemHtml(key, entry)).join('');
 }
 
-function renderValues() {
+function renderValueList() {
   $('valueList').innerHTML = state.plan.values.map((value) => {
     const chosen = value === state.plan.chosenValue ? '<span class="badge">Chosen</span>' : '';
     return `<li class="${value === state.plan.chosenValue ? 'chosen' : ''}"><span>${escapeHtml(value)}</span>${chosen}</li>`;
   }).join('');
+}
 
+function renderValues() {
+  renderValueList();
   fillSelect($('chosenValue'), state.plan.values, state.plan.chosenValue);
-  $('goalText').value = state.plan.goal || '';
+  if ($('goalText').value !== (state.plan.goal || '')) $('goalText').value = state.plan.goal || '';
   const steps = Array.isArray(state.plan.actionSteps) ? state.plan.actionSteps : [];
-  $('actionSteps').value = steps.join('\n');
+  const stepsText = steps.join('\n');
+  if ($('actionSteps').value !== stepsText) $('actionSteps').value = stepsText;
 }
 
 function renderSettings() {
@@ -753,8 +870,8 @@ function renderCalendar() {
     let goodCount = 0;
     let hasDiary = false;
     if (entry) {
-      goodCount = entry.goodThings ? entry.goodThings.length : 0;
-      hasDiary = Boolean(entry.diary && (entry.diary.value || entry.diary.goal || entry.diary.action || entry.diary.nextStep));
+      goodCount = goodThingsOf(entry).length;
+      hasDiary = hasDiaryContent(entry);
     }
     if (goodCount > 0) btn.classList.add('has-good');
     if (goodCount >= 3) btn.classList.add('full');
@@ -778,7 +895,7 @@ function renderCalendar() {
 
 function renderGoodHistory() {
   const items = Object.entries(state.entries)
-    .filter(([, entry]) => entry.goodThings && entry.goodThings.length)
+    .filter(([, entry]) => goodThingsOf(entry).length)
     .sort(([a], [b]) => b.localeCompare(a))
     .slice(0, 60);
   const wrap = $('goodHistoryList');
@@ -787,7 +904,7 @@ function renderGoodHistory() {
     return;
   }
   wrap.innerHTML = items.map(([key, entry]) => {
-    const things = entry.goodThings.map((thing, index) => `${index + 1}. ${escapeHtml(thing)}`).join('<br/>');
+    const things = goodThingsOf(entry).map((thing, index) => `${index + 1}. ${escapeHtml(thing)}`).join('<br/>');
     const ordinary = entry.ordinary ? '<br/><em>Included a small/ordinary thing.</em>' : '';
     return `<div class="list-item"><strong>${escapeHtml(formatDate(key))}</strong><p>${things}${ordinary}</p></div>`;
   }).join('');
@@ -848,8 +965,9 @@ function renderReview() {
   for (let i = 0; i < 7; i += 1) {
     const key = toKey(addDays(start, i));
     const entry = getEntry(key);
-    if (!entry || !entry.goodThings || !entry.goodThings.length) continue;
-    rows.push({ key, entry });
+    const list = goodThingsOf(entry);
+    if (!list.length) continue;
+    rows.push({ key, entry, list });
   }
 
   if (!rows.length) {
@@ -857,8 +975,8 @@ function renderReview() {
     return;
   }
 
-  wrap.innerHTML = rows.map(({ key, entry }) => {
-    const things = entry.goodThings.map((thing, index) => `${index + 1}. ${escapeHtml(thing)}`).join('<br/>');
+  wrap.innerHTML = rows.map(({ key, entry, list }) => {
+    const things = list.map((thing, index) => `${index + 1}. ${escapeHtml(thing)}`).join('<br/>');
     const ordinary = entry.ordinary ? '<br/><em>Included a small/ordinary thing.</em>' : '';
     return `<div class="list-item"><strong>${escapeHtml(formatDate(key))}</strong><p>${things}${ordinary}</p></div>`;
   }).join('');
@@ -893,16 +1011,16 @@ function buildTherapistSummary(sinceKey = summarySince || state.settings.startDa
   const rangeEntries = Object.entries(state.entries)
     .filter(([key]) => key >= sinceKey && key <= today)
     .sort(([a], [b]) => a.localeCompare(b));
-  const withGood = rangeEntries.filter(([, entry]) => entry.goodThings && entry.goodThings.length);
-  const completed = withGood.filter(([, entry]) => entry.goodThings.length >= 3);
-  const totalGood = rangeEntries.reduce((sum, [, entry]) => sum + (entry.goodThings ? entry.goodThings.length : 0), 0);
+  const withGood = rangeEntries.filter(([, entry]) => goodThingsOf(entry).length);
+  const completed = withGood.filter(([, entry]) => goodThingsOf(entry).length >= 3);
+  const totalGood = rangeEntries.reduce((sum, [, entry]) => sum + goodThingsOf(entry).length, 0);
 
   const lines = [
     'Values & Priorities Homework — therapist / accountability summary',
     `Generated: ${new Date().toLocaleString()}`,
     `Period: ${formatDate(sinceKey)} to ${formatDate(today)}`,
-    `Challenge: ${info.dates}`,
-    `Days with 3 good things: ${completed.length}/${info.total} challenge days`,
+    `Challenge: ${info.dates} (${info.title})`,
+    `Days with 3 good things in this period: ${completed.length}`,
     `Days with any good things saved: ${withGood.length}`,
     `Total good things logged: ${totalGood}`,
     `Current streak: ${streakCount()} day${streakCount() === 1 ? '' : 's'}`,
@@ -914,14 +1032,14 @@ function buildTherapistSummary(sinceKey = summarySince || state.settings.startDa
     lines.push('- None saved yet.');
   } else {
     withGood.forEach(([key, entry]) => {
-      const things = entry.goodThings.map((thing, index) => `${index + 1}) ${thing}`).join('; ');
+      const things = goodThingsOf(entry).map((thing, index) => `${index + 1}) ${thing}`).join('; ');
       const ordinary = entry.ordinary ? ' (included a small/ordinary thing)' : '';
       lines.push(`- ${formatDate(key)}: ${things}${ordinary}`);
     });
   }
 
   lines.push('', 'Diary entries:');
-  const diaries = rangeEntries.filter(([, entry]) => entry.diary && (entry.diary.value || entry.diary.goal || entry.diary.action || entry.diary.nextStep));
+  const diaries = rangeEntries.filter(([, entry]) => hasDiaryContent(entry));
   if (!diaries.length) {
     lines.push('- None saved yet.');
   } else {
@@ -1030,11 +1148,139 @@ function renderAll() {
   renderSettings();
   renderProgress();
   renderHistory();
+  renderedDayKey = todayKey();
+}
+
+function clearStatusMessages() {
+  for (const id of ['goodThingsStatus', 'weeklyStatus', 'diaryStatus', 'planStatus', 'settingsStatus', 'reminderStatus', 'summaryStatus', 'avoidStatus']) {
+    setStatus(id, '', '');
+  }
+}
+
+function checkDayRollover() {
+  const today = todayKey();
+  if (!renderedDayKey) {
+    renderedDayKey = today;
+    return false;
+  }
+  if (today === renderedDayKey) return false;
+
+  const oldDay = renderedDayKey;
+  const oldWeekKey = mondayKey(fromKey(oldDay));
+  const newWeekKey = currentWeekKey();
+
+  // Date pickers that were following "today" move to the new day.
+  if (diaryDate === oldDay) diaryDate = today;
+  if (avoidDate === oldDay) avoidDate = today;
+  if (reviewWeek === oldWeekKey) reviewWeek = newWeekKey;
+  const oldDate = fromKey(oldDay);
+  if (calCursor.getFullYear() === oldDate.getFullYear() && calCursor.getMonth() === oldDate.getMonth()) {
+    calCursor = new Date();
+  }
+
+  recoveryDismissed = false;
+  previousLastOpenedAt = state.meta && state.meta.lastOpenedAt ? state.meta.lastOpenedAt : null;
+  state.meta = state.meta || {};
+  state.meta.lastOpenedAt = new Date().toISOString();
+  save();
+
+  $('diaryDate').value = diaryDate;
+  $('avoidDate').value = avoidDate;
+  clearStatusMessages();
+  renderAll();
+  const niceDate = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  showToast(`New day — switched to ${niceDate}`);
+  return true;
+}
+
+function scheduleDayChecks() {
+  const armMidnightTimer = () => {
+    const now = new Date();
+    const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
+    window.setTimeout(() => {
+      checkDayRollover();
+      armMidnightTimer();
+    }, Math.max(1000, nextMidnight - now));
+  };
+  armMidnightTimer();
+  window.setInterval(checkDayRollover, 60000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkDayRollover();
+  });
+  window.addEventListener('focus', checkDayRollover);
+  window.addEventListener('pageshow', checkDayRollover);
 }
 
 function switchTab(name) {
   document.querySelectorAll('.tab').forEach((tab) => tab.classList.toggle('active', tab.dataset.tab === name));
   document.querySelectorAll('.tab-panel').forEach((panel) => panel.classList.toggle('active', panel.id === `tab-${name}`));
+  if (name === 'today') renderToday();
+  else if (name === 'diary') renderDiary();
+  else if (name === 'values') renderValues();
+  else if (name === 'progress') renderProgress();
+  else if (name === 'history') renderHistory();
+}
+
+function autosaveDiary() {
+  const existing = getEntry(diaryDate);
+  const goal = $('diaryGoal').value.trim();
+  const action = $('diaryAction').value.trim();
+  const nextStep = $('diaryNext').value.trim();
+  const hasText = Boolean(goal || action || nextStep);
+  if (!existing && !hasText) return;
+  const entry = ensureEntry(diaryDate);
+  entry.diary = {
+    value: hasText ? $('diaryValue').value : '',
+    goal,
+    action,
+    nextStep
+  };
+  pruneEntryIfEmpty(diaryDate);
+  save();
+  renderDiaryList();
+  renderDiaryHistory();
+  renderCalendar();
+  setStatus('diaryStatus', hasText ? 'Saved automatically.' : '', '');
+}
+
+function savePlanFields() {
+  state.plan.chosenValue = $('chosenValue').value;
+  state.plan.goal = $('goalText').value.trim();
+  state.plan.actionSteps = $('actionSteps').value.split('\n').map((line) => line.trim()).filter(Boolean);
+  save();
+}
+
+function saveSettingsFields({ announce = false } = {}) {
+  const startValue = $('startDate').value;
+  if (!startValue) {
+    if (announce) setStatus('settingsStatus', 'Pick a start date first.', 'err');
+    return;
+  }
+  const days = Number($('challengeDays').value);
+  state.settings.startDate = startValue;
+  state.settings.days = Number.isFinite(days) ? Math.min(90, Math.max(7, Math.round(days))) : DEFAULT_STATE.settings.days;
+  state.settings.reminderTime = $('reminderTime').value || DEFAULT_STATE.settings.reminderTime;
+  summarySince = state.settings.startDate;
+  save();
+  renderAll();
+  setStatus('settingsStatus', announce ? 'Challenge settings saved.' : 'Saved automatically.', announce ? 'ok' : '');
+  if (announce) showToast('Challenge settings saved');
+}
+
+function saveAvoidFields() {
+  const item = normalizeAvoidance({
+    past: Number($('avoidPast').value),
+    now: Number($('avoidNow').value),
+    reasons: $('avoidReasons').value.trim(),
+    plan: $('avoidPlan').value.trim()
+  });
+  if (!item.past && !item.now && !item.reasons && !item.plan) {
+    delete state.avoidance[avoidDate];
+  } else {
+    state.avoidance[avoidDate] = item;
+  }
+  save();
+  renderAvoidHistory();
 }
 
 function bindEvents() {
@@ -1050,9 +1296,21 @@ function bindEvents() {
     $('installBtn').classList.add('hidden');
   });
 
+  $('ordinaryCheck').addEventListener('change', () => {
+    if (todayKey() !== renderedDayKey) {
+      checkDayRollover();
+      return;
+    }
+    autosaveGoodThings();
+  });
+
   $('saveGoodThings').addEventListener('click', () => {
-    const values = Array.from(document.querySelectorAll('#goodThingsInputs input'))
-      .map((input) => input.value.trim())
+    if (todayKey() !== renderedDayKey) {
+      checkDayRollover();
+      return;
+    }
+    const values = readGoodInputsRaw()
+      .map((value) => value.trim())
       .filter(Boolean)
       .slice(0, 3);
     if (!values.length) {
@@ -1071,15 +1329,32 @@ function bindEvents() {
     showToast('Good things saved');
   });
 
+  $('weeklyNote').addEventListener('input', () => {
+    if (todayKey() !== renderedDayKey) {
+      checkDayRollover();
+      return;
+    }
+    const weekKey = currentWeekKey();
+    const text = $('weeklyNote').value;
+    setReview(weekKey, text);
+    updateWeeklyBadge();
+    renderReviewHistory();
+    if (reviewWeek === weekKey && $('reviewNote').value !== text) $('reviewNote').value = text;
+    setStatus('weeklyStatus', text.trim() ? 'Saved automatically.' : '', '');
+  });
+
   $('saveWeeklyNote').addEventListener('click', () => {
-    const weekKey = mondayKey(new Date());
+    if (todayKey() !== renderedDayKey) {
+      checkDayRollover();
+      return;
+    }
+    const weekKey = currentWeekKey();
     const text = $('weeklyNote').value.trim();
     if (!text) {
       setStatus('weeklyStatus', 'Write the one that surprised you most first.', 'err');
       return;
     }
-    state.reviews[weekKey] = { surprising: text };
-    save();
+    setReview(weekKey, text);
     renderWeeklyToday();
     renderReview();
     renderReviewHistory();
@@ -1102,61 +1377,79 @@ function bindEvents() {
     $('recoveryCard').classList.add('hidden');
   });
 
-  $('prevDate').addEventListener('click', () => {
-    diaryDate = toKey(addDays(fromKey(diaryDate), -1));
+  const shiftDiaryDate = (delta) => {
+    diaryDate = toKey(addDays(fromKey(diaryDate), delta));
     $('diaryDate').value = diaryDate;
     renderDiary();
-  });
+    setStatus('diaryStatus', '', '');
+  };
 
-  $('nextDate').addEventListener('click', () => {
-    diaryDate = toKey(addDays(fromKey(diaryDate), 1));
-    $('diaryDate').value = diaryDate;
-    renderDiary();
-  });
+  $('prevDate').addEventListener('click', () => shiftDiaryDate(-1));
+
+  $('nextDate').addEventListener('click', () => shiftDiaryDate(1));
 
   $('diaryDate').addEventListener('change', () => {
     diaryDate = $('diaryDate').value || todayKey();
     renderDiary();
+    setStatus('diaryStatus', '', '');
   });
 
+  for (const id of ['diaryGoal', 'diaryAction', 'diaryNext']) {
+    $(id).addEventListener('input', autosaveDiary);
+  }
+  $('diaryValue').addEventListener('change', autosaveDiary);
+
   $('saveDiary').addEventListener('click', () => {
+    const goal = $('diaryGoal').value.trim();
+    const action = $('diaryAction').value.trim();
+    const nextStep = $('diaryNext').value.trim();
+    if (!goal && !action && !nextStep) {
+      setStatus('diaryStatus', 'Write at least one diary field first.', 'err');
+      return;
+    }
     const entry = ensureEntry(diaryDate);
     entry.diary = {
       value: $('diaryValue').value,
-      goal: $('diaryGoal').value.trim(),
-      action: $('diaryAction').value.trim(),
-      nextStep: $('diaryNext').value.trim()
+      goal,
+      action,
+      nextStep
     };
     save();
-    renderDiaryList();
+    renderDiary();
     renderDiaryHistory();
     renderCalendar();
     setStatus('diaryStatus', 'Diary entry saved.', 'ok');
     showToast('Diary entry saved');
   });
 
+  $('chosenValue').addEventListener('change', () => {
+    savePlanFields();
+    renderValueList();
+    renderDiary();
+    setStatus('planStatus', 'Saved automatically.', '');
+  });
+
+  for (const id of ['goalText', 'actionSteps']) {
+    $(id).addEventListener('input', () => {
+      savePlanFields();
+      renderValueList();
+      setStatus('planStatus', 'Saved automatically.', '');
+    });
+  }
+
   $('savePlan').addEventListener('click', () => {
-    state.plan.chosenValue = $('chosenValue').value;
-    state.plan.goal = $('goalText').value.trim();
-    state.plan.actionSteps = $('actionSteps').value.split('\n').map((line) => line.trim()).filter(Boolean);
-    save();
+    savePlanFields();
     renderValues();
     renderDiary();
     setStatus('planStatus', 'Plan saved.', 'ok');
     showToast('Plan saved');
   });
 
-  $('saveSettings').addEventListener('click', () => {
-    state.settings.startDate = $('startDate').value || DEFAULT_STATE.settings.startDate;
-    const days = Number($('challengeDays').value);
-    state.settings.days = Number.isFinite(days) ? Math.min(90, Math.max(7, Math.round(days))) : DEFAULT_STATE.settings.days;
-    state.settings.reminderTime = $('reminderTime').value || DEFAULT_STATE.settings.reminderTime;
-    summarySince = state.settings.startDate;
-    save();
-    renderAll();
-    setStatus('settingsStatus', 'Challenge settings saved.', 'ok');
-    showToast('Challenge settings saved');
-  });
+  for (const id of ['startDate', 'challengeDays', 'reminderTime']) {
+    $(id).addEventListener('change', () => saveSettingsFields());
+  }
+
+  $('saveSettings').addEventListener('click', () => saveSettingsFields({ announce: true }));
 
   $('exportReminder').addEventListener('click', exportReminder);
 
@@ -1208,15 +1501,28 @@ function bindEvents() {
   $('reviewWeek').addEventListener('change', () => {
     reviewWeek = $('reviewWeek').value || mondayKey(new Date());
     renderReview();
+    setStatus('reviewStatus', '', '');
+  });
+
+  $('reviewNote').addEventListener('input', () => {
+    const text = $('reviewNote').value;
+    setReview(reviewWeek, text);
+    renderReviewHistory();
+    if (reviewWeek === currentWeekKey()) {
+      updateWeeklyBadge();
+      if ($('weeklyNote').value !== text) $('weeklyNote').value = text;
+    }
+    setStatus('reviewStatus', text.trim() ? 'Saved automatically.' : '', '');
   });
 
   $('saveReview').addEventListener('click', () => {
-    state.reviews[reviewWeek] = { surprising: $('reviewNote').value.trim() };
-    save();
+    const text = $('reviewNote').value.trim();
+    setReview(reviewWeek, text);
     renderReview();
     renderReviewHistory();
-    setStatus('reviewStatus', 'Weekly review saved.', 'ok');
-    showToast('Review saved');
+    if (reviewWeek === currentWeekKey()) renderWeeklyToday();
+    setStatus('reviewStatus', text ? 'Weekly review saved.' : 'Weekly review cleared.', text ? 'ok' : '');
+    if (text) showToast('Review saved');
   });
 
   $('summarySince').addEventListener('change', () => {
@@ -1258,6 +1564,7 @@ function bindEvents() {
   $('avoidDate').addEventListener('change', () => {
     avoidDate = $('avoidDate').value || todayKey();
     renderAvoid();
+    setStatus('avoidStatus', '', '');
   });
 
   $('avoidPast').addEventListener('input', () => {
@@ -1268,16 +1575,23 @@ function bindEvents() {
     $('avoidNowOut').value = $('avoidNow').value;
   });
 
-  $('saveAvoid').addEventListener('click', () => {
-    state.avoidance[avoidDate] = normalizeAvoidance({
-      past: Number($('avoidPast').value),
-      now: Number($('avoidNow').value),
-      reasons: $('avoidReasons').value.trim(),
-      plan: $('avoidPlan').value.trim()
+  for (const id of ['avoidPast', 'avoidNow']) {
+    $(id).addEventListener('change', () => {
+      saveAvoidFields();
+      setStatus('avoidStatus', 'Saved automatically.', '');
     });
-    save();
+  }
+
+  for (const id of ['avoidReasons', 'avoidPlan']) {
+    $(id).addEventListener('input', () => {
+      saveAvoidFields();
+      setStatus('avoidStatus', 'Saved automatically.', '');
+    });
+  }
+
+  $('saveAvoid').addEventListener('click', () => {
+    saveAvoidFields();
     renderAvoid();
-    renderAvoidHistory();
     setStatus('avoidStatus', 'Avoid-avoiding check-in saved.', 'ok');
     showToast('Check-in saved');
   });
@@ -1302,6 +1616,13 @@ async function init() {
   buildStepChecks();
   bindEvents();
   renderAll();
+  scheduleDayChecks();
+
+  if (dataFileHandle) {
+    setStatus('fileStatus', 'Data file connected. Entries save to that file.', 'ok');
+  } else if (pendingFileHandle) {
+    setStatus('fileStatus', 'A data file was used before, but the browser needs permission again. Click "Connect data file" and pick the same file.', '');
+  }
 
   window.addEventListener('beforeinstallprompt', (event) => {
     event.preventDefault();
