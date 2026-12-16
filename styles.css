@@ -76,29 +76,64 @@ p {
   display: none !important;
 }
 
-.page-nav {
+.day-pager {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin: -4px 0 14px;
+  gap: 10px;
 }
 
-.page-btn {
-  width: 100%;
-  padding: 10px 12px;
-  font-size: 0.9rem;
+.pager-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
-.page-btn:disabled {
+.pager-center {
+  flex: 1;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  text-align: center;
+}
+
+.pager-center strong {
+  font-size: 1.05rem;
+}
+
+.pager-center span {
+  font-size: 0.85rem;
+}
+
+.pager-btn {
+  min-width: 92px;
+  padding: 11px 12px;
+}
+
+.pager-btn:disabled {
   opacity: 0.35;
   cursor: default;
 }
 
-.page-btn:not(:disabled):active {
+.pager-btn:not(:disabled):active {
   transform: translateY(1px);
 }
 
-.tabs {
+#viewDayNotice {
+  margin: 0;
+  text-align: center;
+}
+
+#jumpToday {
+  justify-self: center;
+}
+
+@media (max-width: 360px) {
+  .pager-btn {
+    min-width: 0;
+    padding: 10px 8px;
+    font-size: 0.82rem;
+  }
+}.tabs {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
   gap: 8px;

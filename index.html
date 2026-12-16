@@ -31,13 +31,22 @@
         <button class="tab" data-tab="settings" type="button">Settings</button>
       </nav>
 
-      <nav class="page-nav" aria-label="Page navigation">
-        <button id="backBtn" class="ghost page-btn" type="button" disabled>‹ Back</button>
-        <button id="forwardBtn" class="ghost page-btn" type="button" disabled>Forward ›</button>
-      </nav>
 
       <main>
         <section id="tab-today" class="tab-panel active">
+          <div class="card day-pager">
+            <div class="pager-row">
+              <button id="prevDay" class="ghost pager-btn" type="button">‹ Back</button>
+              <div class="pager-center">
+                <strong id="viewDayTitle">Today</strong>
+                <span id="viewDayDate" class="muted"></span>
+              </div>
+              <button id="nextDay" class="ghost pager-btn" type="button">Forward ›</button>
+            </div>
+            <p id="viewDayNotice" class="muted hidden">Viewing an earlier day. Changes save to that day.</p>
+            <button id="jumpToday" class="ghost hidden" type="button">Back to today</button>
+          </div>
+
           <div class="card challenge-card">
             <div class="challenge-top">
               <div>
@@ -61,7 +70,7 @@
           </div>
 
           <div class="card">
-            <h2>Tonight's practice</h2>
+            <h2 id="practiceTitle">Tonight's practice</h2>
             <p class="muted">Each day for 4 weeks, write down 3 good things you noticed that day, including one small or ordinary thing.</p>
             <div id="goodThingsInputs" class="good-things"></div>
             <label class="check"><input type="checkbox" id="ordinaryCheck" /> I included one small or ordinary thing</label>

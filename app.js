@@ -55,6 +55,7 @@ const STEP_DEFS = [
 
 let state;
 let diaryDate = todayKey();
+let viewDate = todayKey();
 let avoidDate = todayKey();
 let reviewWeek = mondayKey(new Date());
 let calCursor = new Date();
@@ -416,6 +417,7 @@ function importBackupData(parsed) {
   summarySince = state.settings.startDate || todayKey();
   diaryDate = todayKey();
   avoidDate = todayKey();
+  viewDate = todayKey();
   reviewWeek = mondayKey(new Date());
   $('diaryDate').value = diaryDate;
   $('avoidDate').value = avoidDate;
@@ -506,7 +508,7 @@ function renderRecovery() {
   const doneToday = goodThingsOf(entry).length >= 3;
   const info = challengeInfo();
 
-  if (recoveryDismissed || doneToday || !info.started || info.finished) {
+  if (recoveryDismissed || viewDate !== todayKey() || doneToday || !info.started || info.finished) {
     card.classList.add('hidden');
     return;
   }
@@ -640,7 +642,7 @@ function refreshAfterGoodThings() {
 }
 
 function autosaveGoodThings() {
-  const key = todayKey();
+  const key = viewDate;
   const raw = readGoodInputsRaw().slice(0, 3);
   const entry = ensureEntry(key);
   entry.goodThings = raw;
@@ -664,10 +666,7 @@ function buildGoodInputs() {
     input.placeholder = `Good thing ${i + 1}`;
     input.dataset.index = String(i);
     input.addEventListener('input', () => {
-      if (todayKey() !== renderedDayKey) {
-        checkDayRollover();
-        return;
-      }
+      if (!ensureDaySynced()) return;
       autosaveGoodThings();
     });
     wrap.appendChild(input);
@@ -691,11 +690,8 @@ function buildStepChecks() {
     label.querySelector('small').textContent = def.hint;
     const input = label.querySelector('input');
     input.addEventListener('change', () => {
-      if (todayKey() !== renderedDayKey) {
-        checkDayRollover();
-        return;
-      }
-      const entry = ensureEntry(todayKey());
+      if (!ensureDaySynced()) return;
+      const entry = ensureEntry(viewDate);
       entry.steps[def.key] = input.checked;
       save();
       label.classList.toggle('done', input.checked);
@@ -715,6 +711,7 @@ function renderHeader() {
 }
 
 function renderToday() {
+  renderDayPager();
   const info = challengeInfo();
   const streak = streakCount();
   $('challengeDay').textContent = info.title;
@@ -730,7 +727,7 @@ function renderToday() {
 
   renderRecovery();
 
-  const key = todayKey();
+  const key = viewDate;
   const entry = getEntry(key) || normalizeEntry({});
   const inputs = document.querySelectorAll('#goodThingsInputs input');
   inputs.forEach((input, index) => {
@@ -1172,6 +1169,7 @@ function checkDayRollover() {
   // Date pickers that were following "today" move to the new day.
   if (diaryDate === oldDay) diaryDate = today;
   if (avoidDate === oldDay) avoidDate = today;
+  if (viewDate === oldDay) viewDate = today;
   if (reviewWeek === oldWeekKey) reviewWeek = newWeekKey;
   const oldDate = fromKey(oldDay);
   if (calCursor.getFullYear() === oldDate.getFullYear() && calCursor.getMonth() === oldDate.getMonth()) {
@@ -1193,6 +1191,44 @@ function checkDayRollover() {
   return true;
 }
 
+function ensureDaySynced() {
+  if (renderedDayKey !== todayKey()) {
+    checkDayRollover();
+    return false;
+  }
+  return true;
+}
+
+function earliestViewableDay() {
+  const today = todayKey();
+  const dates = [today, state.settings.startDate, ...Object.keys(state.entries)].filter(Boolean).sort();
+  return dates[0] || today;
+}
+
+function setViewDate(key) {
+  const today = todayKey();
+  const earliest = earliestViewableDay();
+  viewDate = key > today ? today : (key < earliest ? earliest : key);
+  setStatus('goodThingsStatus', '', '');
+  renderToday();
+}
+
+function renderDayPager() {
+  const today = todayKey();
+  const earliest = earliestViewableDay();
+  const yesterdayKey = toKey(addDays(fromKey(today), -1));
+  let title = 'Today';
+  if (viewDate === yesterdayKey) title = 'Yesterday';
+  else if (viewDate !== today) title = fromKey(viewDate).toLocaleDateString(undefined, { weekday: 'long' });
+  $('viewDayTitle').textContent = title;
+  $('viewDayDate').textContent = formatDate(viewDate);
+  $('prevDay').disabled = viewDate <= earliest;
+  $('nextDay').disabled = viewDate >= today;
+  $('jumpToday').classList.toggle('hidden', viewDate === today);
+  $('viewDayNotice').classList.toggle('hidden', viewDate === today);
+  $('practiceTitle').textContent = viewDate === today ? "Tonight's practice" : `Good things for ${formatDate(viewDate)}`;
+}
+
 function scheduleDayChecks() {
   const armMidnightTimer = () => {
     const now = new Date();
@@ -1211,37 +1247,9 @@ function scheduleDayChecks() {
   window.addEventListener('pageshow', checkDayRollover);
 }
 
-const TAB_ORDER = ['today', 'diary', 'values', 'progress', 'history', 'settings'];
-const TAB_LABELS = {
-  today: 'Today',
-  diary: 'Diary',
-  values: 'Values',
-  progress: 'Progress',
-  history: 'History',
-  settings: 'Settings'
-};
-let activeTab = 'today';
-
-function updatePageNav() {
-  const index = TAB_ORDER.indexOf(activeTab);
-  const backBtn = $('backBtn');
-  const forwardBtn = $('forwardBtn');
-  const prev = index > 0 ? TAB_LABELS[TAB_ORDER[index - 1]] : '';
-  const next = index >= 0 && index < TAB_ORDER.length - 1 ? TAB_LABELS[TAB_ORDER[index + 1]] : '';
-  backBtn.textContent = prev ? `‹ ${prev}` : '‹ Back';
-  forwardBtn.textContent = next ? `${next} ›` : 'Forward ›';
-  backBtn.disabled = !prev;
-  forwardBtn.disabled = !next;
-  backBtn.setAttribute('aria-label', prev ? `Back to ${prev}` : 'Back');
-  forwardBtn.setAttribute('aria-label', next ? `Forward to ${next}` : 'Forward');
-}
-
 function switchTab(name) {
-  if (!TAB_ORDER.includes(name)) return;
-  activeTab = name;
   document.querySelectorAll('.tab').forEach((tab) => tab.classList.toggle('active', tab.dataset.tab === name));
   document.querySelectorAll('.tab-panel').forEach((panel) => panel.classList.toggle('active', panel.id === `tab-${name}`));
-  updatePageNav();
   if (name === 'today') renderToday();
   else if (name === 'diary') renderDiary();
   else if (name === 'values') renderValues();
@@ -1316,16 +1324,6 @@ function bindEvents() {
     tab.addEventListener('click', () => switchTab(tab.dataset.tab));
   });
 
-  $('backBtn').addEventListener('click', () => {
-    const index = TAB_ORDER.indexOf(activeTab);
-    if (index > 0) switchTab(TAB_ORDER[index - 1]);
-  });
-
-  $('forwardBtn').addEventListener('click', () => {
-    const index = TAB_ORDER.indexOf(activeTab);
-    if (index >= 0 && index < TAB_ORDER.length - 1) switchTab(TAB_ORDER[index + 1]);
-  });
-
   $('installBtn').addEventListener('click', async () => {
     if (!deferredPrompt) return;
     deferredPrompt.prompt();
@@ -1334,19 +1332,28 @@ function bindEvents() {
     $('installBtn').classList.add('hidden');
   });
 
+  $('prevDay').addEventListener('click', () => {
+    if (!ensureDaySynced()) return;
+    setViewDate(toKey(addDays(fromKey(viewDate), -1)));
+  });
+
+  $('nextDay').addEventListener('click', () => {
+    if (!ensureDaySynced()) return;
+    setViewDate(toKey(addDays(fromKey(viewDate), 1)));
+  });
+
+  $('jumpToday').addEventListener('click', () => {
+    if (!ensureDaySynced()) return;
+    setViewDate(todayKey());
+  });
+
   $('ordinaryCheck').addEventListener('change', () => {
-    if (todayKey() !== renderedDayKey) {
-      checkDayRollover();
-      return;
-    }
+    if (!ensureDaySynced()) return;
     autosaveGoodThings();
   });
 
   $('saveGoodThings').addEventListener('click', () => {
-    if (todayKey() !== renderedDayKey) {
-      checkDayRollover();
-      return;
-    }
+    if (!ensureDaySynced()) return;
     const values = readGoodInputsRaw()
       .map((value) => value.trim())
       .filter(Boolean)
@@ -1355,7 +1362,7 @@ function bindEvents() {
       setStatus('goodThingsStatus', 'Write at least one good thing first.', 'err');
       return;
     }
-    const entry = ensureEntry(todayKey());
+    const entry = ensureEntry(viewDate);
     entry.goodThings = values;
     entry.ordinary = $('ordinaryCheck').checked;
     save();
@@ -1368,10 +1375,7 @@ function bindEvents() {
   });
 
   $('weeklyNote').addEventListener('input', () => {
-    if (todayKey() !== renderedDayKey) {
-      checkDayRollover();
-      return;
-    }
+    if (!ensureDaySynced()) return;
     const weekKey = currentWeekKey();
     const text = $('weeklyNote').value;
     setReview(weekKey, text);
@@ -1382,10 +1386,7 @@ function bindEvents() {
   });
 
   $('saveWeeklyNote').addEventListener('click', () => {
-    if (todayKey() !== renderedDayKey) {
-      checkDayRollover();
-      return;
-    }
+    if (!ensureDaySynced()) return;
     const weekKey = currentWeekKey();
     const text = $('weeklyNote').value.trim();
     if (!text) {
@@ -1644,6 +1645,7 @@ async function init() {
   save();
   diaryDate = todayKey();
   avoidDate = todayKey();
+  viewDate = todayKey();
   reviewWeek = mondayKey(new Date());
   calCursor = new Date();
   summarySince = state.settings.startDate || DEFAULT_STATE.settings.startDate;
@@ -1654,7 +1656,6 @@ async function init() {
   buildStepChecks();
   bindEvents();
   renderAll();
-  updatePageNav();
   scheduleDayChecks();
 
   if (dataFileHandle) {
