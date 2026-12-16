@@ -1213,6 +1213,16 @@ function setViewDate(key) {
   renderToday();
 }
 
+function dayHasContent(key) {
+  const entry = state.entries[key];
+  return Boolean((entry && !entryIsEmpty(entry)) || state.avoidance[key]);
+}
+
+function clearDayData(key) {
+  delete state.entries[key];
+  delete state.avoidance[key];
+}
+
 function renderDayPager() {
   const today = todayKey();
   const earliest = earliestViewableDay();
@@ -1227,6 +1237,14 @@ function renderDayPager() {
   $('jumpToday').classList.toggle('hidden', viewDate === today);
   $('viewDayNotice').classList.toggle('hidden', viewDate === today);
   $('practiceTitle').textContent = viewDate === today ? "Tonight's practice" : `Good things for ${formatDate(viewDate)}`;
+
+  const hasContent = dayHasContent(viewDate);
+  const prevKey = toKey(addDays(fromKey(viewDate), -1));
+  const moveBtn = $('moveDayBack');
+  moveBtn.textContent = `Move to ${formatDate(prevKey)}`;
+  moveBtn.disabled = !(hasContent && prevKey >= earliest);
+  moveBtn.classList.toggle('hidden', prevKey < earliest);
+  $('clearDay').disabled = !hasContent;
 }
 
 function scheduleDayChecks() {
@@ -1345,6 +1363,46 @@ function bindEvents() {
   $('jumpToday').addEventListener('click', () => {
     if (!ensureDaySynced()) return;
     setViewDate(todayKey());
+  });
+
+  $('moveDayBack').addEventListener('click', () => {
+    if (!ensureDaySynced()) return;
+    const sourceKey = viewDate;
+    const prevKey = toKey(addDays(fromKey(sourceKey), -1));
+    if (!dayHasContent(sourceKey) || prevKey < earliestViewableDay()) return;
+    const message = dayHasContent(prevKey)
+      ? `Move everything saved on ${formatDate(sourceKey)} to ${formatDate(prevKey)}? This replaces what is saved on ${formatDate(prevKey)}, and ${formatDate(sourceKey)} will be empty.`
+      : `Move everything saved on ${formatDate(sourceKey)} to ${formatDate(prevKey)}? ${formatDate(sourceKey)} will be empty.`;
+    if (!window.confirm(message)) return;
+    if (state.entries[sourceKey]) {
+      state.entries[prevKey] = normalizeEntry(state.entries[sourceKey]);
+    } else {
+      delete state.entries[prevKey];
+    }
+    if (state.avoidance[sourceKey]) {
+      state.avoidance[prevKey] = normalizeAvoidance(state.avoidance[sourceKey]);
+    } else {
+      delete state.avoidance[prevKey];
+    }
+    delete state.entries[sourceKey];
+    delete state.avoidance[sourceKey];
+    viewDate = prevKey;
+    save();
+    clearStatusMessages();
+    renderAll();
+    showToast(`Moved to ${formatDate(prevKey)} — ${formatDate(sourceKey)} is empty`);
+  });
+
+  $('clearDay').addEventListener('click', () => {
+    if (!ensureDaySynced()) return;
+    const key = viewDate;
+    if (!dayHasContent(key)) return;
+    if (!window.confirm(`Clear everything saved on ${formatDate(key)}? This cannot be undone.`)) return;
+    clearDayData(key);
+    save();
+    clearStatusMessages();
+    renderAll();
+    showToast(`${formatDate(key)} cleared`);
   });
 
   $('ordinaryCheck').addEventListener('change', () => {

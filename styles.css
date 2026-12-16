@@ -127,6 +127,38 @@ p {
   justify-self: center;
 }
 
+.day-tools {
+  margin-top: 2px;
+}
+
+.day-tools summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.day-tools-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.pager-tool {
+  width: 100%;
+  border-radius: 14px;
+  padding: 10px 8px;
+  font-size: 0.85rem;
+  line-height: 1.25;
+}
+
+.pager-tool:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
 @media (max-width: 360px) {
   .pager-btn {
     min-width: 0;
